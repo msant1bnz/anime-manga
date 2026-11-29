@@ -79,32 +79,46 @@ function corto(n) {
 }
 
 // Estado que se usa para filtrar: el más "activo" entre anime y manga
-function estadosObra(obra) {
+function estadosObra(obra, lado) {
   const s = [];
-  if (obra.anime) s.push(obra.anime.estado);
-  if (obra.manga && obra.manga.estado !== 'no') s.push(obra.manga.estado);
+  if (obra.anime && lado !== 'manga') s.push(obra.anime.estado);
+  if (obra.manga && lado !== 'anime' && (obra.manga.estado !== 'no' || lado === 'manga')) s.push(obra.manga.estado);
   return s;
 }
-function pasaFiltro(obra, f) {
+function tieneLado(obra, lado) { return !lado || (lado === 'anime' ? !!obra.anime : !!obra.manga); }
+function pasaFiltro(obra, f, lado) {
+  if (!tieneLado(obra, lado)) return false;
+  if (lado === 'manga' && f === 'todo') return obra.manga.estado !== 'no';
   if (f === 'todo') return true;
-  const s = estadosObra(obra);
+  const s = estadosObra(obra, lado);
   if (f === 'terminado') return s.indexOf('terminado') >= 0 || s.indexOf('aldia') >= 0;
   return s.indexOf(f) >= 0;
 }
-function enCurso(obra) { return estadosObra(obra).indexOf('viendo') >= 0; }
+function enCurso(obra, lado) { return tieneLado(obra, lado) && estadosObra(obra, lado).indexOf('viendo') >= 0; }
 
 function ordenar(obras) {
   return obras.slice().sort(function (a, b) { return norm(a.titulo).localeCompare(norm(b.titulo)); });
 }
-function filtrar(obras, f, q) {
+function filtrar(obras, f, q, lado) {
   const nq = norm(q);
-  return ordenar(obras).filter(function (o) { return pasaFiltro(o, f) && (!nq || norm(o.titulo + ' ' + o.buscar).indexOf(nq) >= 0); });
+  return ordenar(obras).filter(function (o) { return pasaFiltro(o, f, lado) && (!nq || norm(o.titulo + ' ' + o.buscar).indexOf(nq) >= 0); });
 }
-function contar(obras, f) { return obras.filter(function (o) { return pasaFiltro(o, f); }).length; }
+function contar(obras, f, lado) { return obras.filter(function (o) { return pasaFiltro(o, f, lado); }).length; }
+function filtrosDe(lado) {
+  if (lado !== 'manga') return FILTROS;
+  return FILTROS.map(function (f) { return f[0] === 'viendo' ? ['viendo', 'Leyendo'] : f; }).concat([['no', 'No leído']]);
+}
 
 // Texto de la fila en la biblioteca
-function subtitulo(obra) {
+function subtitulo(obra, lado) {
   const t = [];
+  if (lado === 'manga') {
+    const mg = obra.manga; if (!mg) return '';
+    const et = mg.etiqueta || 'Manga', tot = mg.caps ? mg.caps + ' caps.' : (mg.enPublicacion ? 'en publicación' : '');
+    if (mg.estado === 'terminado') return et + ' completo' + (mg.caps ? ' · ' + mg.caps + ' caps.' : '');
+    if (mg.leido > 0) return 'Cap. ' + mg.leido + (mg.caps ? ' de ' + mg.caps : '');
+    return [et, tot].filter(Boolean).join(' · ');
+  }
   if (obra.anime) {
     const r = animeResumen(obra), ps = partesReales(obra);
     if (r.enCurso.length) {
@@ -116,7 +130,7 @@ function subtitulo(obra) {
       t.push('Anime · ' + (vistas.length && vistas.length < ps.length ? vistas.length + ' de ' + ps.length + ' partes vistas' : describirPartes(ps)));
     } else t.push('Anime');
   }
-  if (obra.manga) {
+  if (obra.manga && lado !== 'anime') {
     const mg = obra.manga, et = mg.etiqueta || 'Manga';
     if (mg.estado === 'terminado') t.push(et + ' completo');
     else if (mg.leido > 0) t.push(et + ' cap. ' + mg.leido + (mg.caps ? '/' + mg.caps : ''));
@@ -130,6 +144,11 @@ function describirPartes(ps) {
   if (pel) out.push(pel + (pel > 1 ? ' películas' : ' película'));
   return out.join(' + ') || ps.length + ' partes';
 }
+function avisoManga(obra) {
+  const st = mangaStats(obra); if (!st || st.hasta == null || obra.manga.estado === 'no') return '';
+  const n = st.hasta - st.leido;
+  return n > 0 ? 'Hay ' + n + ' caps. ya animados que no has leído' : '';
+}
 function aviso(obra) {
   if (!obra.anime) return '';
   const r = animeResumen(obra);
@@ -142,7 +161,8 @@ function aviso(obra) {
   if (pel) partes.push(pel === 1 ? '1 película' : pel + ' películas');
   return (pend.length > 1 ? 'Te faltan ' : 'Te falta ') + partes.join(' y ');
 }
-function estadoPrincipal(obra) {
+function estadoPrincipal(obra, lado) {
+  if (lado === 'manga') return obra.manga ? ESTADOS_MANGA[obra.manga.estado] || '' : '';
   if (obra.anime) return ESTADOS_ANIME[obra.anime.estado] || '';
   if (obra.manga) return ESTADOS_MANGA[obra.manga.estado] || '';
   return '';
@@ -372,8 +392,8 @@ function haceTexto(iso, ahora) {
 
 if (typeof module !== 'undefined') module.exports = {
   ESTADOS_ANIME, ESTADOS_MANGA, FUENTES, TIPOS, FILTROS, uid, num, norm, iniciales, nuevaParte, nuevaObra, nuevoAnime, nuevoManga,
-  partesReales, epsVistosParte, animeResumen, animeHasta, hastaVisto, mangaStats, segmentosManga, corto, estadosObra, pasaFiltro, enCurso,
-  ordenar, filtrar, contar, subtitulo, aviso, estadoPrincipal, migrar, dbInicial, csv,
+  partesReales, epsVistosParte, animeResumen, animeHasta, hastaVisto, mangaStats, segmentosManga, corto, estadosObra, tieneLado, pasaFiltro, enCurso,
+  ordenar, filtrar, contar, filtrosDe, subtitulo, aviso, avisoManga, estadoPrincipal, migrar, dbInicial, csv,
   AL_URL, Q_BUSCAR, Q_UNO, Q_ID, Q_MEDIA, tituloAL, infoAL, tipoDesdeFormato, formatoLegible, idsVecinos, mangaFuente, partesDesdeCadena, obraDesdeAnime, obraDesdeManga, partesNuevas, aplicarInfoManga,
   mapearCadena, refrescarEmision, proximoEp, proximos, anunciados, fechaParcial, faltaTexto, agregarEventos, clavesObra, coincide, titularesDe, titularesLista, haceTexto, MESES
 };

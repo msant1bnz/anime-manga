@@ -1,7 +1,7 @@
 import json, threading, http.server, functools, time
 from playwright.sync_api import sync_playwright
 PORT = 8765
-H = functools.partial(http.server.SimpleHTTPRequestHandler, directory='/home/claude/animanga/dist/github')
+H = functools.partial(http.server.SimpleHTTPRequestHandler, directory='/home/claude/anime-manga/fuente/dist/github')
 class Q(http.server.ThreadingHTTPServer): pass
 srv = Q(('127.0.0.1', PORT), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 NOW = int(time.time())
@@ -43,12 +43,12 @@ with sync_playwright() as p:
     pg.goto('http://127.0.0.1:%d/' % PORT)
     pg.wait_for_timeout(2500); pg.wait_for_function("!document.querySelector('.spin')", timeout=90000); pg.wait_for_timeout(500)
     print('consultas', n['c'])
-    pg.screenshot(path='shots/20-biblioteca-emision.png')
+    pg.screenshot(path='/home/claude/animanga/shots/20-biblioteca-emision.png')
     pg.click('.tabbar button[data-v=news]'); pg.wait_for_timeout(500)
-    pg.screenshot(path='shots/21-noticias.png', full_page=True)
+    pg.screenshot(path='/home/claude/animanga/shots/21-noticias.png', full_page=True)
     pg.click('.tabbar button[data-v=bib]'); pg.wait_for_timeout(400)
     pg.click('.li[data-id=black-clover]'); pg.wait_for_timeout(600)
-    pg.screenshot(path='shots/22-ficha-bc-emision.png', full_page=True)
+    pg.screenshot(path='/home/claude/animanga/shots/22-ficha-bc-emision.png', full_page=True)
     st = pg.evaluate("JSON.parse(localStorage.getItem('animanga.v1'))")
     bc = [o for o in st['obras'] if o['id'] == 'black-clover'][0]; jk = [o for o in st['obras'] if o['id'] == 'jjk'][0]; dbs = [o for o in st['obras'] if o['id'] == 'dbs'][0]
     print('bc partes', [(x['nombre'], x['al'], x['nota']) for x in bc['anime']['partes']])
