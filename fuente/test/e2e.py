@@ -1,0 +1,75 @@
+import sys, json
+from playwright.sync_api import sync_playwright
+URL = 'file:///home/claude/animanga/dist/prueba/index.html'
+errs = []
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    pg = b.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2, color_scheme='dark')
+    pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+    pg.on('pageerror', lambda e: errs.append('PAGEERROR ' + str(e)))
+    pg.goto(URL); pg.wait_for_timeout(400)
+    pg.screenshot(path='shots/01-biblioteca.png')
+    pg.screenshot(path='shots/01b-biblioteca-full.png', full_page=True)
+    # filtro y búsqueda
+    pg.click('button.chip[data-v=pausa]'); pg.wait_for_timeout(200)
+    n = pg.locator('#lista .li').count(); print('pausa filas', n)
+    pg.click('button.chip[data-v=todo]')
+    pg.fill('#q', 'jujutsu'); pg.wait_for_timeout(150)
+    print('busqueda', pg.locator('#lista .li').count())
+    pg.click('#lista .li'); pg.wait_for_timeout(600)
+    pg.screenshot(path='shots/02-ficha-jjk.png', full_page=True)
+    # manga +1 y -1
+    pg.click('button[data-act=cap][data-v="1"]'); pg.wait_for_timeout(100)
+    print('cap', pg.locator('text=Cap. 182').count())
+    pg.click('button[data-act=cap][data-v="-1"]')
+    # editar parte T1
+    pg.click('button[data-act=editParte][data-i="0"]'); pg.wait_for_timeout(400)
+    pg.screenshot(path='shots/03-editar-parte.png')
+    pg.fill('#f-hasta', '64'); pg.click('button[data-act=guardarParte]'); pg.wait_for_timeout(400)
+    print('rango editado', pg.locator('text=caps. 1–64').count())
+    # estado anime
+    pg.click('button[data-act=estadoAnime]'); pg.wait_for_timeout(350)
+    pg.screenshot(path='shots/04-estado.png')
+    pg.click('button[data-act=setEstadoAnime][data-v=aldia]'); pg.wait_for_timeout(350)
+    # volver
+    pg.click('button[data-act=volver]'); pg.wait_for_timeout(600)
+    pg.fill('#q', '')
+    pg.dispatch_event('#q', 'input')
+    # black clover
+    pg.click('.li[data-id=black-clover]'); pg.wait_for_timeout(600)
+    pg.screenshot(path='shots/05-ficha-bc.png', full_page=True)
+    pg.click('button[data-act=volver]'); pg.wait_for_timeout(500)
+    # evangelion (sin manga) y berserk (solo manga)
+    pg.click('.li[data-id=berserk]'); pg.wait_for_timeout(600)
+    pg.screenshot(path='shots/06-ficha-berserk.png', full_page=True)
+    pg.click('button[data-act=volver]'); pg.wait_for_timeout(500)
+    # agregar
+    pg.click('.tabbar button[data-v=add]'); pg.wait_for_timeout(500)
+    pg.fill('#bq', 'frieren'); pg.click('form[data-form] button[type=submit]'); pg.wait_for_timeout(800)
+    pg.screenshot(path='shots/07-agregar.png')
+    pg.click('button[data-act=manual]'); pg.wait_for_timeout(400)
+    pg.click('button[data-act=sTipoManual][data-v=ambos]'); pg.wait_for_timeout(300)
+    pg.fill('#f-mtitulo', 'Frieren'); pg.click('button[data-act=crearManual]'); pg.wait_for_timeout(900)
+    pg.screenshot(path='shots/08-ficha-manual.png', full_page=True)
+    # ajustes modo día
+    pg.click('.tabbar button[data-v=cfg]'); pg.wait_for_timeout(500)
+    pg.click('button[data-act=tema][data-v=dia]'); pg.wait_for_timeout(300)
+    pg.screenshot(path='shots/09-ajustes-dia.png')
+    pg.click('.tabbar button[data-v=bib]'); pg.wait_for_timeout(500)
+    pg.click('.tabbar button[data-v=bib]'); pg.wait_for_timeout(600)
+    pg.screenshot(path='shots/10-biblioteca-dia.png')
+    pg.click('.li[data-id=jjk]'); pg.wait_for_timeout(600)
+    pg.screenshot(path='shots/11-ficha-dia.png', full_page=True)
+    # borrar obra (doble confirmación)
+    pg.click('.tabbar button[data-v=bib]'); pg.wait_for_timeout(600)
+    pg.fill('#q','frieren'); pg.wait_for_timeout(100); pg.click('#lista .li'); pg.wait_for_timeout(600)
+    pg.click('button[data-act=borrarObra]'); pg.wait_for_timeout(300); pg.click('button[data-act=confirmOk]'); pg.wait_for_timeout(600)
+    pg.screenshot(path='shots/12-confirmar2.png')
+    pg.click('button[data-act=confirmOk]'); pg.wait_for_timeout(800)
+    total = pg.evaluate("JSON.parse(localStorage.getItem('animanga.v1')).obras.length")
+    print('obras tras borrar', total)
+    # persistencia
+    pg.reload(); pg.wait_for_timeout(400)
+    print('tema guardado', pg.evaluate("document.documentElement.dataset.theme"))
+    b.close()
+print('ERRORES:', errs)

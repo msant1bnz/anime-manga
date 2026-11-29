@@ -1,0 +1,21 @@
+name: Noticias
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: noticias
+jobs:
+  noticias:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Juntar titulares
+        run: python3 tools/noticias.py
+      - name: Guardar
+        run: |
+          git config user.name "robot-noticias"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add noticias.json
+          git diff --cached --quiet || (git commit -m "Noticias $(date -u +'%Y-%m-%d %H:%M')" && git push)
