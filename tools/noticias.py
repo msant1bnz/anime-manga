@@ -7,16 +7,20 @@ import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
 FUENTES = [
-    ('Anime News Network', 'https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us'),
-    ('MyAnimeList', 'https://myanimelist.net/rss/news.xml'),
-    ('Somoskudasai', 'https://somoskudasai.com/feed/'),
-    ('Ramen Para Dos', 'https://ramenparados.com/feed/'),
-    ('Anime Corner', 'https://animecorner.me/feed/'),
+    # inglés (base)
+    ('Anime News Network', 'https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us', 'en'),
+    ('MyAnimeList', 'https://myanimelist.net/rss/news.xml', 'en'),
+    ('Anime Corner', 'https://animecorner.me/feed/', 'en'),
+    # español (complemento: se usan las que respondan)
+    ('Somoskudasai', 'https://somoskudasai.com/feed/', 'es'),
+    ('AnmoSugoi', 'https://www.anmosugoi.com/feed/', 'es'),
+    ('Espinof Anime', 'https://www.espinof.com/categoria/anime/rss2.xml', 'es'),
+    ('Ramen Para Dos', 'https://ramenparados.com/feed/', 'es'),
 ]
 DIAS = 30
 MAXIMO = 900
 SALIDA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'noticias.json')
-UA = 'Mozilla/5.0 (compatible; AnimeMangaBot/1.0; +https://github.com/msant1bnz/anime-manga)'
+UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
 
 def limpiar(t):
     t = html.unescape(re.sub(r'<[^>]+>', ' ', t or ''))
@@ -37,7 +41,7 @@ def fecha_iso(t):
 
 def local(tag): return tag.rsplit('}', 1)[-1]
 
-def parsear(xml_bytes, fuente):
+def parsear(xml_bytes, fuente, idioma='en'):
     raiz = ET.fromstring(xml_bytes)
     out = []
     for el in raiz.iter():
@@ -54,6 +58,7 @@ def parsear(xml_bytes, fuente):
                 d['d'] = fecha_iso(h.text)
         if d.get('t') and d.get('u', '').startswith('http'):
             d['f'] = fuente
+            d['l'] = idioma
             out.append(d)
     return out
 
@@ -68,13 +73,13 @@ def main():
         try: previos = json.load(open(SALIDA, encoding='utf-8')).get('items', [])
         except Exception: previos = []
     nuevos, estado = [], []
-    for nombre, url in FUENTES:
+    for nombre, url, idioma in FUENTES:
         try:
-            items = parsear(bajar(url), nombre)
+            items = parsear(bajar(url), nombre, idioma)
             nuevos += items
-            estado.append({'nombre': nombre, 'ok': True, 'n': len(items)})
+            estado.append({'nombre': nombre, 'idioma': idioma, 'ok': True, 'n': len(items)})
         except Exception as e:
-            estado.append({'nombre': nombre, 'ok': False, 'error': str(e)[:120]})
+            estado.append({'nombre': nombre, 'idioma': idioma, 'ok': False, 'error': str(e)[:120]})
     ahora = datetime.datetime.now(datetime.timezone.utc)
     limite = (ahora - datetime.timedelta(days=DIAS)).strftime('%Y-%m-%dT%H:%M:%SZ')
     por_url = {}

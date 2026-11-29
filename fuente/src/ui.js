@@ -256,7 +256,7 @@ function pantallaNoticias() {
   else if (!noticias) h += '<div class="empty">Todavía no hay titulares. Se bajan solos cuando la app tiene internet.</div>';
   else if (!tl.length) h += '<div class="empty">No hay titulares recientes sobre los animes de tu lista.</div>';
   else h += '<div class="list">' + tl.map(function (x) { return filaTitular(x, true); }).join('') + '</div>';
-  if (noticias) h += '<div class="small muted" style="padding:0 4px">Titulares de ' + esc((noticias.fuentes || []).filter(function (f) { return f.ok; }).map(function (f) { return f.nombre; }).join(', ') || 'sitios de noticias') + ', filtrados por tu lista. Actualizado ' + esc(haceTexto(noticias.actualizado)) + '. Algunos están en inglés.</div>';
+  if (noticias) h += '<div class="small muted" style="padding:0 4px">Titulares de ' + esc((noticias.fuentes || []).filter(function (f) { return f.ok; }).map(function (f) { return f.nombre; }).join(', ') || 'sitios de noticias') + ', filtrados por tu lista. Actualizado ' + esc(haceTexto(noticias.actualizado)) + '.</div>';
   return h;
 }
 function filaAL(i, t, k) {
@@ -293,6 +293,9 @@ function pantallaAjustes() {
     '<label class="li" style="cursor:pointer"><span class="grow"><span class="t n acc">Importar respaldo</span><span class="sub">Reemplaza la lista actual</span></span><input type="file" accept="application/json,.json" data-ch="importar" style="position:absolute;opacity:0;width:1px;height:1px"></label>' +
     '<button class="li" data-act="csv"><span class="grow"><span class="t n acc">Exportar a Excel (CSV)</span></span></button></div>' +
     '<p class="eyebrow">Lista</p><div class="list"><button class="li" data-act="reset"><span class="grow"><span class="t n" style="color:var(--red)">Volver a la lista inicial</span></span></button></div>' +
+    '<p class="eyebrow">Acerca de</p><div class="list"><div class="li"><span class="grow"><span class="t n">Versión</span></span><span class="muted num">' + esc(window.APP_VERSION || '—') + '</span></div>' +
+    '<div class="li"><span class="grow"><span class="t n">Publicada</span></span><span class="muted num">' + esc(window.APP_FECHA || '—') + '</span></div></div>' +
+    '<div class="small muted" style="padding:0 4px">Si la versión no cambia después de una actualización, cierra la app por completo y vuelve a abrirla con internet.</div>' +
     '<div class="small muted" style="padding:0 4px;text-align:center">Anime-Manga · Portadas y datos de AniList</div>';
 }
 

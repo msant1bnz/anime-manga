@@ -1,5 +1,5 @@
-// Anime-Manga service worker v202611291949
-const C = 'animanga-202611291949', IMG = 'animanga-portadas';
+// Anime-Manga service worker v202611291951
+const C = 'animanga-202611291951', IMG = 'animanga-portadas';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(APP)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k !== IMG).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

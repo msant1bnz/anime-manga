@@ -6,13 +6,15 @@ from PIL import Image, ImageDraw
 R = os.path.dirname(os.path.abspath(__file__))
 def leer(p): return open(os.path.join(R, p), encoding='utf-8').read()
 VERSION = time.strftime('%Y%m%d%H%M')
+APP_VERSION = open(os.path.join(R, 'VERSION')).read().strip()
+FECHA = time.strftime('%d-%m-%Y %H:%M')
 
 def armar(pwa):
     html = leer('src/template.html')
     css = leer('src/styles.css')
     js = {k: leer('src/%s.js' % k) for k in ('seed', 'logic', 'ui')}
     html = html.replace('/*CSS*/', css)
-    html = html.replace('/*FLAGS*/', '' if pwa else 'window.__SIN_RED__ = true;')
+    html = html.replace('/*FLAGS*/', 'window.APP_VERSION = %s; window.APP_FECHA = %s;' % (json.dumps(APP_VERSION), json.dumps(FECHA)) + ('' if pwa else ' window.__SIN_RED__ = true;'))
     html = html.replace('/*SEED*/', js['seed']).replace('/*LOGIC*/', js['logic']).replace('/*UI*/', js['ui'])
     if pwa:
         html = html.replace('<!--PWA-->', '<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="icon-180.png">\n<link rel="icon" href="icon-192.png">')
