@@ -189,7 +189,7 @@ html[data-nav=pop]::view-transition-new(root){animation:popIn .4s cubic-bezier(.
 <div id="app"></div>
 <div id="hoja"></div>
 <script>
-window.APP_VERSION = "1.0.1"; window.APP_FECHA = "29-11-2026 19:51";
+window.APP_VERSION = "1.0.2"; window.APP_FECHA = "29-11-2026 20:07";
 // Lista inicial de Matías (29-11-2026). Rangos de capítulos investigados; "aprox" = estimado, editable en la app.
 // p(nombre, tipo, eps, desde, hasta, extra)  tipo: tv | pelicula | especial
 const SEED = (function () {
@@ -357,7 +357,7 @@ function iniciales(t) {
 function nuevaParte(x) {
   return Object.assign({ nombre: 'Temporada', tipo: 'tv', eps: null, desde: null, hasta: null, visto: false, ep: 0, aprox: false, anunciada: false, nota: '', al: 0, buscar: '' }, x || {});
 }
-function nuevaObra(titulo) { return { id: uid(), titulo: titulo || 'Sin título', buscar: titulo || '', cover: '', claves: [], anime: null, manga: null }; }
+function nuevaObra(titulo) { return { id: uid(), titulo: titulo || 'Sin título', buscar: titulo || '', cover: '', claves: [], extras: [], anime: null, manga: null }; }
 function nuevoAnime() { return { estado: 'pendiente', fuente: 'manga', partes: [], al: 0 }; }
 function nuevoManga() { return { etiqueta: 'Manga', caps: null, tomos: null, enPublicacion: false, estado: 'no', leido: 0, buscar: '', al: 0, nota: '' }; }
 
@@ -442,10 +442,11 @@ function ordenar(obras) {
 }
 function filtrar(obras, f, q, lado) {
   const nq = norm(q);
-  return ordenar(obras).filter(function (o) { return pasaFiltro(o, f, lado) && (!nq || norm(o.titulo + ' ' + o.buscar).indexOf(nq) >= 0); });
+  return ordenar(obras).filter(function (o) { return (lado === 'extras' ? pasaFiltroExtras(o, f) : pasaFiltro(o, f, lado)) && (!nq || norm(o.titulo + ' ' + o.buscar).indexOf(nq) >= 0); });
 }
 function contar(obras, f, lado) { return obras.filter(function (o) { return pasaFiltro(o, f, lado); }).length; }
 function filtrosDe(lado) {
+  if (lado === 'extras') return FILTROS_EXTRAS;
   if (lado !== 'manga') return FILTROS;
   return FILTROS.map(function (f) { return f[0] === 'viendo' ? ['viendo', 'Leyendo'] : f; }).concat([['no', 'No leído']]);
 }
@@ -523,6 +524,7 @@ function migrar(db) {
     if (o.manga) { o.manga = Object.assign(nuevoManga(), o.manga); if (!ESTADOS_MANGA[o.manga.estado]) o.manga.estado = 'no'; }
     if (o.cover && !/^https:\/\//.test(o.cover)) o.cover = '';
     if (!Array.isArray(o.claves)) o.claves = [];
+    if (!Array.isArray(o.extras)) { o.extras = []; if (o.anime) o.anime.revisado = 0; if (o.manga) o.manga.extrasOk = false; }
     if (o.anime) { if (!Array.isArray(o.anime.emision)) o.anime.emision = []; if (!Array.isArray(o.anime.anuncios)) o.anime.anuncios = []; }
   });
   return db;
@@ -731,12 +733,70 @@ function haceTexto(iso, ahora) {
   const d = Math.floor(m / 1440); return d === 1 ? 'ayer' : 'hace ' + d + ' días';
 }
 
+
+// ---------- extras: OVAs, especiales, películas extra e historias extra del manga ----------
+const REL_EXTRA = ['SIDE_STORY', 'SPIN_OFF', 'OTHER'];
+const FORMATOS_EXTRA_ANIME = ['OVA', 'SPECIAL', 'ONA', 'MOVIE', 'TV_SHORT', 'TV'];
+const FORMATOS_EXTRA_MANGA = ['MANGA', 'ONE_SHOT'];
+const ETQ_EXTRA = { OVA: 'OVA', SPECIAL: 'Especial', ONA: 'Web', MOVIE: 'Película', TV_SHORT: 'Serie corta', TV: 'Serie', MANGA: 'Spin-off', ONE_SHOT: 'One-shot' };
+function extrasDesde(medias, excluir) {
+  const vistos = {}, out = [];
+  (excluir || []).forEach(function (id) { vistos[id] = 1; });
+  medias.forEach(function (m) { vistos[m.id] = 1; });
+  medias.forEach(function (m) {
+    ((m.relations && m.relations.edges) || []).forEach(function (e) {
+      const n = e.node; if (!n || vistos[n.id] || REL_EXTRA.indexOf(e.relationType) < 0) return;
+      const tipo = n.type === 'MANGA' ? 'manga' : 'anime';
+      if ((tipo === 'anime' ? FORMATOS_EXTRA_ANIME : FORMATOS_EXTRA_MANGA).indexOf(n.format) < 0) return;
+      vistos[n.id] = 1;
+      out.push({ al: n.id, tipo: tipo, formato: n.format, nombre: tituloAL(n), eps: n.episodes || null, caps: n.chapters || null,
+        anio: (n.startDate && n.startDate.year) || null, estado: n.status || '', visto: false, oculto: false });
+    });
+  });
+  return out;
+}
+// Agrega los extras nuevos y actualiza datos de los existentes sin perder lo marcado
+function unirExtras(obra, nuevos) {
+  if (!Array.isArray(obra.extras)) obra.extras = [];
+  const agregados = [];
+  nuevos.forEach(function (n) {
+    const ya = obra.extras.filter(function (x) { return x.al === n.al; })[0];
+    if (ya) { ya.nombre = n.nombre; ya.eps = n.eps; ya.caps = n.caps; ya.anio = n.anio; ya.estado = n.estado; ya.formato = n.formato; }
+    else { obra.extras.push(n); agregados.push(n); }
+  });
+  obra.extras.sort(function (a, b) { return (a.anio || 9999) - (b.anio || 9999) || a.nombre.localeCompare(b.nombre); });
+  return agregados;
+}
+function extrasDe(obra, tipo, ocultos) {
+  return (obra.extras || []).filter(function (x) { return (!tipo || x.tipo === tipo) && (ocultos ? x.oculto : !x.oculto); });
+}
+function resumenExtras(obra) {
+  const v = extrasDe(obra);
+  const an = v.filter(function (x) { return x.tipo === 'anime'; }).length, mg = v.length - an, vis = v.filter(function (x) { return x.visto; }).length;
+  const t = [];
+  if (an) t.push(an + (an === 1 ? ' extra de anime' : ' extras de anime'));
+  if (mg) t.push(mg + (mg === 1 ? ' historia del manga' : ' historias del manga'));
+  return { texto: t.join(' · '), vistos: vis, total: v.length };
+}
+function pasaFiltroExtras(obra, f) {
+  const v = extrasDe(obra); if (!v.length) return false;
+  if (f === 'anime' || f === 'manga') return v.some(function (x) { return x.tipo === f; });
+  if (f === 'sinver') return v.some(function (x) { return !x.visto; });
+  return true;
+}
+const FILTROS_EXTRAS = [['todo', 'Todo'], ['anime', 'Anime'], ['manga', 'Manga'], ['sinver', 'Sin ver']];
+function detalleExtra(x) {
+  return [ETQ_EXTRA[x.formato] || x.formato, x.anio, x.tipo === 'anime' ? (x.eps && x.formato !== 'MOVIE' ? x.eps + ' ep.' : '') : (x.caps ? x.caps + ' caps.' : ''),
+    x.estado === 'NOT_YET_RELEASED' ? 'próximamente' : x.estado === 'RELEASING' ? 'en curso' : ''].filter(Boolean).join(' · ');
+}
+
 if (typeof module !== 'undefined') module.exports = {
   ESTADOS_ANIME, ESTADOS_MANGA, FUENTES, TIPOS, FILTROS, uid, num, norm, iniciales, nuevaParte, nuevaObra, nuevoAnime, nuevoManga,
   partesReales, epsVistosParte, animeResumen, animeHasta, hastaVisto, mangaStats, segmentosManga, corto, estadosObra, tieneLado, pasaFiltro, enCurso,
   ordenar, filtrar, contar, filtrosDe, subtitulo, aviso, avisoManga, estadoPrincipal, migrar, dbInicial, csv,
   AL_URL, Q_BUSCAR, Q_UNO, Q_ID, Q_MEDIA, tituloAL, infoAL, tipoDesdeFormato, formatoLegible, idsVecinos, mangaFuente, partesDesdeCadena, obraDesdeAnime, obraDesdeManga, partesNuevas, aplicarInfoManga,
-  mapearCadena, refrescarEmision, proximoEp, proximos, anunciados, fechaParcial, faltaTexto, agregarEventos, clavesObra, coincide, titularesDe, titularesLista, haceTexto, MESES
+  mapearCadena, refrescarEmision, proximoEp, proximos, anunciados, fechaParcial, faltaTexto, agregarEventos, clavesObra, coincide, titularesDe, titularesLista, haceTexto, MESES,
+  extrasDesde, unirExtras, extrasDe, resumenExtras, pasaFiltroExtras, FILTROS_EXTRAS, detalleExtra, ETQ_EXTRA
 };
 
 // Interfaz de Anime-Manga
@@ -754,7 +814,7 @@ const ICON = {
 };
 
 let db = cargar();
-const ui = { tab: 'bib', lado: 'anime', vista: 'anime', filtro: 'todo', q: '', ficha: null, sheet: null, bq: '', res: null, buscando: false, err: '', enr: null, bajandoNoticias: false };
+const ui = { tab: 'bib', lado: 'anime', vista: 'anime', verOcultos: false, filtro: 'todo', q: '', ficha: null, sheet: null, bq: '', res: null, buscando: false, err: '', enr: null, bajandoNoticias: false };
 const NOTICIAS_URL = 'https://raw.githubusercontent.com/msant1bnz/anime-manga/main/noticias.json';
 const KEY_NOT = 'animanga.noticias';
 let noticias = cargarNoticias();
@@ -796,6 +856,12 @@ function cover(o, cls) {
 function coverUrl(url, titulo, cls) { return cover({ cover: url, titulo: titulo }, cls); }
 
 function filaObra(o) {
+  if (ui.lado === 'extras') {
+    const r = resumenExtras(o);
+    return '<button class="li" data-act="abrir" data-id="' + esc(o.id) + '">' + cover(o) +
+      '<span class="grow"><span class="t">' + esc(o.titulo) + '</span><span class="sub">' + esc(r.texto) + '</span></span>' +
+      '<span class="tag num">' + r.vistos + '/' + r.total + ' vistos</span></button>';
+  }
   if (ui.lado === 'manga') {
     const mg = o.manga, avm = avisoManga(o);
     const barm = mg.caps && mg.leido > 0 && mg.estado !== 'terminado' ? '<div class="bar"><i style="width:' + Math.round(100 * Math.min(1, mg.leido / mg.caps)) + '%"></i></div>' : '';
@@ -817,21 +883,21 @@ function filaObra(o) {
 function listaHTML() {
   const filas = filtrar(db.obras, ui.filtro, ui.q, ui.lado);
   let h = '';
-  if (ui.filtro === 'todo' && !ui.q) {
+  if (ui.filtro === 'todo' && !ui.q && ui.lado !== 'extras') {
     const v = filas.filter(function (o) { return enCurso(o, ui.lado); });
     if (v.length) h += '<p class="eyebrow">' + (ui.lado === 'manga' ? 'Leyendo' : 'Viendo') + '</p><div class="list">' + v.map(filaObra).join('') + '</div>';
   }
   const lab = filtrosDe(ui.lado).filter(function (f) { return f[0] === ui.filtro; })[0][1];
   h += '<p class="eyebrow">' + esc(ui.q ? 'Resultados' : (ui.filtro === 'todo' ? 'Todo · A–Z' : lab)) + '</p>';
-  h += filas.length ? '<div class="list">' + filas.map(filaObra).join('') + '</div>' : '<div class="empty">No hay nada aquí todavía.</div>';
+  h += filas.length ? '<div class="list">' + filas.map(filaObra).join('') + '</div>' : '<div class="empty">' + (ui.lado === 'extras' && !ui.q ? 'Todavía no hay extras. Se cargan solos desde AniList en la revisión diaria (o en Ajustes › Revisar todo en AniList).' : 'No hay nada aquí todavía.') + '</div>';
   return h;
 }
 
 function pantallaBib() {
   const enr = ui.enr ? '<div class="card" style="flex-direction:row;align-items:center"><div class="spin"></div><span class="small muted">Cargando portadas desde AniList · ' + ui.enr.i + ' de ' + ui.enr.n + '</span></div>' : '';
-  const n = db.obras.filter(function (o) { return tieneLado(o, ui.lado); }).length;
-  return '<div class="row"><h1>Biblioteca</h1><span class="muted num" style="font-size:15px">' + n + (ui.lado === 'manga' ? ' mangas' : ' animes') + '</span></div>' +
-    '<div class="seg" role="group" aria-label="Ver anime o manga">' + [['anime', 'Anime'], ['manga', 'Manga']].map(function (x) {
+  const n = ui.lado === 'extras' ? db.obras.filter(function (o) { return extrasDe(o).length; }).length : db.obras.filter(function (o) { return tieneLado(o, ui.lado); }).length;
+  return '<div class="row"><h1>Biblioteca</h1><span class="muted num" style="font-size:15px">' + n + (ui.lado === 'manga' ? ' mangas' : ui.lado === 'extras' ? ' con extras' : ' animes') + '</span></div>' +
+    '<div class="seg" role="group" aria-label="Ver anime, manga o extras">' + [['anime', 'Anime'], ['manga', 'Manga'], ['extras', 'Extras']].map(function (x) {
       return '<button data-act="lado" data-v="' + x[0] + '" class="' + (ui.lado === x[0] ? 'on' : '') + '" aria-pressed="' + (ui.lado === x[0]) + '">' + x[1] + '</button>';
     }).join('') + '</div>' +
     '<label class="search">' + ICON.search + '<input id="q" type="search" data-in="q" value="' + esc(ui.q) + '" placeholder="Buscar en tu biblioteca" aria-label="Buscar en tu biblioteca" autocomplete="off"></label>' +
@@ -898,9 +964,14 @@ function pantallaFicha() {
     '<div style="display:flex;gap:16px;align-items:flex-end">' + cover(o, 'big') +
     '<div style="display:flex;flex-direction:column;gap:8px;min-width:0"><h1 style="font-size:28px">' + esc(o.titulo) + '</h1>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap">' + tags.map(function (t) { return '<span class="tag">' + esc(t) + '</span>'; }).join('') + '</div></div></div>';
-  if (o.anime && o.manga) h += '<div class="seg" role="group" aria-label="Ver anime o manga">' + [['anime', 'Anime'], ['manga', o.manga.etiqueta || 'Manga']].map(function (x) {
+  const vistas = [];
+  if (o.anime) vistas.push(['anime', 'Anime']);
+  if (o.manga) vistas.push(['manga', o.manga.etiqueta || 'Manga']);
+  vistas.push(['extras', 'Extras']);
+  if (vistas.length > 1) h += '<div class="seg" role="group" aria-label="Ver anime, manga o extras">' + vistas.map(function (x) {
     return '<button data-act="vista" data-v="' + x[0] + '" class="' + (ui.vista === x[0] ? 'on' : '') + '" aria-pressed="' + (ui.vista === x[0]) + '">' + esc(x[1]) + '</button>';
   }).join('') + '</div>';
+  if (ui.vista === 'extras') return h + extrasFicha(o) + noticiasFicha(o) + botonesFicha();
   const verAnime = ui.vista === 'anime';
   if (verAnime) h += emisionCard(o); else h += resumenCard(o);
 
@@ -931,8 +1002,28 @@ function pantallaFicha() {
   } else h += '<button class="btn tint" data-act="agregarManga">Agregar manga a esta ficha</button>';
 
   h += noticiasFicha(o);
-  h += '<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px"><button class="btn tint" data-act="editObra">Cambiar nombre o portada</button>' +
+  return h + botonesFicha();
+}
+function botonesFicha() {
+  return '<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px"><button class="btn tint" data-act="editObra">Cambiar nombre o portada</button>' +
     '<button class="btn danger" data-act="borrarObra">Eliminar de la biblioteca</button></div>';
+}
+function filaExtra(x) {
+  return '<div class="li" style="padding-top:8px;padding-bottom:8px"><button data-act="menuExtra" data-al="' + x.al + '" style="flex:1;min-width:0;border:0;background:transparent;text-align:left;padding:4px 0;display:flex;flex-direction:column;gap:2px">' +
+    '<span class="t n" style="white-space:normal;font-size:17px' + (x.oculto ? ';color:var(--muted)' : '') + '">' + esc(x.nombre) + '</span><span class="sub">' + esc(detalleExtra(x)) + '</span></button>' +
+    (x.oculto ? '' : '<button class="check' + (x.visto ? ' on' : '') + '" data-act="toggleExtra" data-al="' + x.al + '" aria-pressed="' + !!x.visto + '" aria-label="' + (x.visto ? 'Visto: ' : 'Marcar como visto: ') + esc(x.nombre) + '">' + (x.visto ? ICON.ok : '') + '</button>') + '</div>';
+}
+function extrasFicha(o) {
+  const an = extrasDe(o, 'anime'), mg = extrasDe(o, 'manga'), oc = extrasDe(o, null, true);
+  let h = '';
+  if (!an.length && !mg.length) h += '<div class="empty">' + ((o.anime && o.anime.extrasIni) || (o.manga && o.manga.extrasOk) ? 'AniList no tiene OVAs ni historias extra enlazadas a esta obra.' : 'Los extras se cargan solos desde AniList en la revisión diaria.') + '</div>';
+  if (an.length) h += '<section style="display:flex;flex-direction:column;gap:8px"><p class="eyebrow">Anime · OVAs, especiales y películas extra</p><div class="list">' + an.map(filaExtra).join('') + '</div></section>';
+  if (mg.length) h += '<section style="display:flex;flex-direction:column;gap:8px"><p class="eyebrow">Manga · historias extra</p><div class="list">' + mg.map(filaExtra).join('') + '</div></section>';
+  if (oc.length) {
+    h += '<button class="btn ghost" data-act="verOcultos">' + (ui.verOcultos ? 'Esconder ocultos' : 'Ver ocultos (' + oc.length + ')') + '</button>';
+    if (ui.verOcultos) h += '<div class="list">' + oc.map(filaExtra).join('') + '</div>';
+  }
+  if (an.length || mg.length) h += '<div class="small muted" style="padding:0 4px">Toca el nombre de un extra para ocultarlo si no te interesa.</div>';
   return h;
 }
 
@@ -1112,6 +1203,13 @@ function hoja() {
     h = '<h2>Agregar a mano</h2><label class="f">Nombre<input id="f-mtitulo" class="field" value="' + esc(s.titulo || ui.bq || '') + '"></label>' +
       '<p class="eyebrow" style="padding:0">¿Qué quieres registrar?</p>' + opts({ anime: 'Anime', manga: 'Manga', ambos: 'Los dos' }, s.tipo, 'sTipoManual') +
       '<button class="btn primary" data-act="crearManual">Crear ficha</button>';
+  } else if (s.k === 'extra') {
+    const x = (o.extras || []).filter(function (e) { return e.al === s.al; })[0];
+    h = '<h2>' + esc(x.nombre) + '</h2><div class="muted">' + esc(detalleExtra(x)) + '</div>' +
+      (x.oculto ? '<button class="btn primary" data-act="ocultarExtra" data-v="0">Mostrar de nuevo</button>' :
+        '<button class="btn primary" data-act="toggleExtra" data-al="' + x.al + '">' + (x.visto ? 'Marcar como no visto' : 'Marcar como visto') + '</button>' +
+        '<button class="btn" data-act="ocultarExtra" data-v="1">Ocultar (no me interesa)</button>') +
+      '<a class="btn ghost" href="https://anilist.co/' + (x.tipo === 'manga' ? 'manga' : 'anime') + '/' + x.al + '" target="_blank" rel="noopener noreferrer">Ver en AniList</a>';
   } else if (s.k === 'confirm') {
     h = '<h2>' + esc(s.titulo) + '</h2>' + (s.texto ? '<div class="muted">' + esc(s.texto) + '</div>' : '') +
       '<button class="btn ' + (s.peligro ? '' : 'primary') + '" data-act="confirmOk" style="' + (s.peligro ? 'color:var(--red);font-weight:600' : '') + '">' + esc(s.ok) + '</button>';
@@ -1251,7 +1349,7 @@ async function enriquecer(silencioso, forzar) {
     if (forzar) return true;
     if (!o.cover) return true;
     if (o.anime && (!o.anime.al || !o.anime.revisado || ahora - o.anime.revisado > DIA)) return true;
-    if (o.manga && (!o.manga.al || (o.manga.enPublicacion && (!o.manga.revisado || ahora - o.manga.revisado > DIA)))) return true;
+    if (o.manga && (!o.manga.al || !o.manga.extrasOk || (o.manga.enPublicacion && (!o.manga.revisado || ahora - o.manga.revisado > DIA)))) return true;
     return false;
   });
   if (!lista.length) { if (!silencioso) toast('Todo está al día'); return; }
@@ -1278,11 +1376,18 @@ async function enriquecer(silencioso, forzar) {
             }
           }
           agregarEventos(db, o, mapearCadena(o, medias, Date.now()));
+          const nuevosEx = unirExtras(o, extrasDesde(medias, o.anime.partes.map(function (p) { return p.al; }).filter(Boolean)));
+          if (o.anime.extrasIni) agregarEventos(db, o, nuevosEx.map(function (x) { return 'Nuevo extra: ' + x.nombre + ' (' + (ETQ_EXTRA[x.formato] || x.formato) + ')'; }));
+          o.anime.extrasIni = true;
         }
       }
       if (o.manga) {
-        const d = o.manga.al ? await gql(Q_ID, { id: o.manga.al }) : await gql(Q_UNO, { s: o.manga.buscar || o.buscar || o.titulo, t: 'MANGA' });
+        let d = o.manga.al ? await gql(Q_MEDIA, { id: o.manga.al }) : await gql(Q_UNO, { s: o.manga.buscar || o.buscar || o.titulo, t: 'MANGA' });
+        if (d.Media && !d.Media.relations) d = await gql(Q_MEDIA, { id: d.Media.id });
         if (d.Media) {
+          const nuevosMx = unirExtras(o, extrasDesde([d.Media], []));
+          if (o.manga.extrasOk) agregarEventos(db, o, nuevosMx.map(function (x) { return 'Nueva historia extra: ' + x.nombre; }));
+          o.manga.extrasOk = true;
           aplicarInfoManga(o.manga, infoAL(d.Media));
           if (o.manga.termino) { delete o.manga.termino; agregarEventos(db, o, ['El ' + (o.manga.etiqueta || 'manga').toLowerCase() + ' terminó' + (o.manga.caps ? ' con ' + o.manga.caps + ' capítulos' : '')]); }
           if (!o.cover && d.Media.coverImage) o.cover = d.Media.coverImage.large || '';
@@ -1339,6 +1444,10 @@ const ACT = {
   filtro: function (v) { ui.filtro = v; render(); },
   lado: function (v) { if (ui.lado === v) return; ui.lado = v; if (!filtrosDe(v).some(function (f) { return f[0] === ui.filtro; })) ui.filtro = 'todo'; render(); },
   vista: function (v) { ui.vista = v; render(); },
+  toggleExtra: function (v, el) { const o = obra(ui.ficha), al = +el.dataset.al, x = o.extras.filter(function (e) { return e.al === al; })[0]; x.visto = !x.visto; guardar(); render(); if (ui.sheet) cerrarHoja(); },
+  menuExtra: function (v, el) { abrirHoja({ k: 'extra', al: +el.dataset.al }); },
+  ocultarExtra: function (v) { const o = obra(ui.ficha), x = o.extras.filter(function (e) { return e.al === ui.sheet.al; })[0]; x.oculto = v === '1'; guardar(); render(); cerrarHoja(); },
+  verOcultos: function () { ui.verOcultos = !ui.verOcultos; render(); },
   abrir: function (v, el) { const id = el.dataset.id; const go = function () { nav(function () { ui.vista = vistaPara(obra(id), ui.tab === 'bib' ? ui.lado : 'anime'); ui.tab = 'bib'; ui.ficha = id; }, 'push'); }; if (ui.sheet) cerrarHoja(go); else go(); },
   volver: function () { nav(function () { ui.ficha = null; }, 'pop'); },
   cerrar: function () { cerrarHoja(); },
@@ -1466,6 +1575,7 @@ const ACT = {
 ACT.buscar = buscarAL;
 function vistaPara(o, pref) {
   if (!o) return pref;
+  if (pref === 'extras') return 'extras';
   if (pref === 'manga' && o.manga) return 'manga';
   if (pref === 'anime' && o.anime) return 'anime';
   return o.anime ? 'anime' : 'manga';

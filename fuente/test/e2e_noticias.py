@@ -13,7 +13,9 @@ def med(i, fmt='TV', st='FINISHED', eps=12, y=2020, rel=None, nxt=None, t='ANIME
     return m
 IDS = {'Black Clover': 97940, 'Jujutsu Kaisen': 113415, 'Dragon Ball Super: Beerus': 600}
 MED = {
-  97940: med(97940, eps=170, y=2017, title='Black Clover', rel=[{'relationType': 'SEQUEL', 'node': {'id': 500, 'type': 'ANIME', 'format': 'TV'}}]),
+  97940: med(97940, eps=170, y=2017, title='Black Clover', rel=[{'relationType': 'SEQUEL', 'node': {'id': 500, 'type': 'ANIME', 'format': 'TV'}},
+     {'relationType': 'SIDE_STORY', 'node': {'id': 801, 'type': 'ANIME', 'format': 'OVA', 'episodes': 1, 'status': 'FINISHED', 'title': {'romaji': 'Black Clover: Jump Festa 2016 Special'}, 'startDate': {'year': 2016}}},
+     {'relationType': 'SUMMARY', 'node': {'id': 802, 'type': 'ANIME', 'format': 'SPECIAL', 'title': {'romaji': 'Recap'}, 'startDate': {'year': 2018}}}]),
   500: med(500, st='RELEASING', eps=None, y=2026, title='Black Clover (2026)', nxt=(9, NOW + 3600 * 20 + 600), rel=[{'relationType': 'PREQUEL', 'node': {'id': 97940, 'type': 'ANIME', 'format': 'TV'}}]),
   113415: med(113415, eps=24, title='Jujutsu Kaisen', rel=[{'relationType': 'SEQUEL', 'node': {'id': 700, 'type': 'ANIME', 'format': 'TV'}}]),
   700: med(700, st='NOT_YET_RELEASED', eps=None, y=2027, title='Jujutsu Kaisen: Shimetsu Kaiyuu Kouhen'),
@@ -48,7 +50,16 @@ with sync_playwright() as p:
     pg.screenshot(path='/home/claude/animanga/shots/21-noticias.png', full_page=True)
     pg.click('.tabbar button[data-v=bib]'); pg.wait_for_timeout(400)
     pg.click('.li[data-id=black-clover]'); pg.wait_for_timeout(600)
+    pg.click('button[data-act=vista][data-v=extras]'); pg.wait_for_timeout(300)
+    pg.screenshot(path='/home/claude/animanga/shots/23-ficha-extras.png', full_page=True)
+    print('extras visibles', pg.locator('button[data-act=toggleExtra]').count())
+    pg.click('button[data-act=toggleExtra]'); pg.wait_for_timeout(200)
+    pg.click('button[data-act=vista][data-v=anime]'); pg.wait_for_timeout(300)
     pg.screenshot(path='/home/claude/animanga/shots/22-ficha-bc-emision.png', full_page=True)
+    pg.click('button[data-act=volver]'); pg.wait_for_timeout(500)
+    pg.click('button[data-act=lado][data-v=extras]'); pg.wait_for_timeout(300)
+    pg.screenshot(path='/home/claude/animanga/shots/24-bib-extras.png')
+    print('obras con extras', pg.locator('#lista .li').count())
     st = pg.evaluate("JSON.parse(localStorage.getItem('animanga.v1'))")
     bc = [o for o in st['obras'] if o['id'] == 'black-clover'][0]; jk = [o for o in st['obras'] if o['id'] == 'jjk'][0]; dbs = [o for o in st['obras'] if o['id'] == 'dbs'][0]
     print('bc partes', [(x['nombre'], x['al'], x['nota']) for x in bc['anime']['partes']])

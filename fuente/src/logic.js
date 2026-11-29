@@ -16,7 +16,7 @@ function iniciales(t) {
 function nuevaParte(x) {
   return Object.assign({ nombre: 'Temporada', tipo: 'tv', eps: null, desde: null, hasta: null, visto: false, ep: 0, aprox: false, anunciada: false, nota: '', al: 0, buscar: '' }, x || {});
 }
-function nuevaObra(titulo) { return { id: uid(), titulo: titulo || 'Sin título', buscar: titulo || '', cover: '', claves: [], anime: null, manga: null }; }
+function nuevaObra(titulo) { return { id: uid(), titulo: titulo || 'Sin título', buscar: titulo || '', cover: '', claves: [], extras: [], anime: null, manga: null }; }
 function nuevoAnime() { return { estado: 'pendiente', fuente: 'manga', partes: [], al: 0 }; }
 function nuevoManga() { return { etiqueta: 'Manga', caps: null, tomos: null, enPublicacion: false, estado: 'no', leido: 0, buscar: '', al: 0, nota: '' }; }
 
@@ -101,10 +101,11 @@ function ordenar(obras) {
 }
 function filtrar(obras, f, q, lado) {
   const nq = norm(q);
-  return ordenar(obras).filter(function (o) { return pasaFiltro(o, f, lado) && (!nq || norm(o.titulo + ' ' + o.buscar).indexOf(nq) >= 0); });
+  return ordenar(obras).filter(function (o) { return (lado === 'extras' ? pasaFiltroExtras(o, f) : pasaFiltro(o, f, lado)) && (!nq || norm(o.titulo + ' ' + o.buscar).indexOf(nq) >= 0); });
 }
 function contar(obras, f, lado) { return obras.filter(function (o) { return pasaFiltro(o, f, lado); }).length; }
 function filtrosDe(lado) {
+  if (lado === 'extras') return FILTROS_EXTRAS;
   if (lado !== 'manga') return FILTROS;
   return FILTROS.map(function (f) { return f[0] === 'viendo' ? ['viendo', 'Leyendo'] : f; }).concat([['no', 'No leído']]);
 }
@@ -182,6 +183,7 @@ function migrar(db) {
     if (o.manga) { o.manga = Object.assign(nuevoManga(), o.manga); if (!ESTADOS_MANGA[o.manga.estado]) o.manga.estado = 'no'; }
     if (o.cover && !/^https:\/\//.test(o.cover)) o.cover = '';
     if (!Array.isArray(o.claves)) o.claves = [];
+    if (!Array.isArray(o.extras)) { o.extras = []; if (o.anime) o.anime.revisado = 0; if (o.manga) o.manga.extrasOk = false; }
     if (o.anime) { if (!Array.isArray(o.anime.emision)) o.anime.emision = []; if (!Array.isArray(o.anime.anuncios)) o.anime.anuncios = []; }
   });
   return db;
@@ -390,10 +392,68 @@ function haceTexto(iso, ahora) {
   const d = Math.floor(m / 1440); return d === 1 ? 'ayer' : 'hace ' + d + ' días';
 }
 
+
+// ---------- extras: OVAs, especiales, películas extra e historias extra del manga ----------
+const REL_EXTRA = ['SIDE_STORY', 'SPIN_OFF', 'OTHER'];
+const FORMATOS_EXTRA_ANIME = ['OVA', 'SPECIAL', 'ONA', 'MOVIE', 'TV_SHORT', 'TV'];
+const FORMATOS_EXTRA_MANGA = ['MANGA', 'ONE_SHOT'];
+const ETQ_EXTRA = { OVA: 'OVA', SPECIAL: 'Especial', ONA: 'Web', MOVIE: 'Película', TV_SHORT: 'Serie corta', TV: 'Serie', MANGA: 'Spin-off', ONE_SHOT: 'One-shot' };
+function extrasDesde(medias, excluir) {
+  const vistos = {}, out = [];
+  (excluir || []).forEach(function (id) { vistos[id] = 1; });
+  medias.forEach(function (m) { vistos[m.id] = 1; });
+  medias.forEach(function (m) {
+    ((m.relations && m.relations.edges) || []).forEach(function (e) {
+      const n = e.node; if (!n || vistos[n.id] || REL_EXTRA.indexOf(e.relationType) < 0) return;
+      const tipo = n.type === 'MANGA' ? 'manga' : 'anime';
+      if ((tipo === 'anime' ? FORMATOS_EXTRA_ANIME : FORMATOS_EXTRA_MANGA).indexOf(n.format) < 0) return;
+      vistos[n.id] = 1;
+      out.push({ al: n.id, tipo: tipo, formato: n.format, nombre: tituloAL(n), eps: n.episodes || null, caps: n.chapters || null,
+        anio: (n.startDate && n.startDate.year) || null, estado: n.status || '', visto: false, oculto: false });
+    });
+  });
+  return out;
+}
+// Agrega los extras nuevos y actualiza datos de los existentes sin perder lo marcado
+function unirExtras(obra, nuevos) {
+  if (!Array.isArray(obra.extras)) obra.extras = [];
+  const agregados = [];
+  nuevos.forEach(function (n) {
+    const ya = obra.extras.filter(function (x) { return x.al === n.al; })[0];
+    if (ya) { ya.nombre = n.nombre; ya.eps = n.eps; ya.caps = n.caps; ya.anio = n.anio; ya.estado = n.estado; ya.formato = n.formato; }
+    else { obra.extras.push(n); agregados.push(n); }
+  });
+  obra.extras.sort(function (a, b) { return (a.anio || 9999) - (b.anio || 9999) || a.nombre.localeCompare(b.nombre); });
+  return agregados;
+}
+function extrasDe(obra, tipo, ocultos) {
+  return (obra.extras || []).filter(function (x) { return (!tipo || x.tipo === tipo) && (ocultos ? x.oculto : !x.oculto); });
+}
+function resumenExtras(obra) {
+  const v = extrasDe(obra);
+  const an = v.filter(function (x) { return x.tipo === 'anime'; }).length, mg = v.length - an, vis = v.filter(function (x) { return x.visto; }).length;
+  const t = [];
+  if (an) t.push(an + (an === 1 ? ' extra de anime' : ' extras de anime'));
+  if (mg) t.push(mg + (mg === 1 ? ' historia del manga' : ' historias del manga'));
+  return { texto: t.join(' · '), vistos: vis, total: v.length };
+}
+function pasaFiltroExtras(obra, f) {
+  const v = extrasDe(obra); if (!v.length) return false;
+  if (f === 'anime' || f === 'manga') return v.some(function (x) { return x.tipo === f; });
+  if (f === 'sinver') return v.some(function (x) { return !x.visto; });
+  return true;
+}
+const FILTROS_EXTRAS = [['todo', 'Todo'], ['anime', 'Anime'], ['manga', 'Manga'], ['sinver', 'Sin ver']];
+function detalleExtra(x) {
+  return [ETQ_EXTRA[x.formato] || x.formato, x.anio, x.tipo === 'anime' ? (x.eps && x.formato !== 'MOVIE' ? x.eps + ' ep.' : '') : (x.caps ? x.caps + ' caps.' : ''),
+    x.estado === 'NOT_YET_RELEASED' ? 'próximamente' : x.estado === 'RELEASING' ? 'en curso' : ''].filter(Boolean).join(' · ');
+}
+
 if (typeof module !== 'undefined') module.exports = {
   ESTADOS_ANIME, ESTADOS_MANGA, FUENTES, TIPOS, FILTROS, uid, num, norm, iniciales, nuevaParte, nuevaObra, nuevoAnime, nuevoManga,
   partesReales, epsVistosParte, animeResumen, animeHasta, hastaVisto, mangaStats, segmentosManga, corto, estadosObra, tieneLado, pasaFiltro, enCurso,
   ordenar, filtrar, contar, filtrosDe, subtitulo, aviso, avisoManga, estadoPrincipal, migrar, dbInicial, csv,
   AL_URL, Q_BUSCAR, Q_UNO, Q_ID, Q_MEDIA, tituloAL, infoAL, tipoDesdeFormato, formatoLegible, idsVecinos, mangaFuente, partesDesdeCadena, obraDesdeAnime, obraDesdeManga, partesNuevas, aplicarInfoManga,
-  mapearCadena, refrescarEmision, proximoEp, proximos, anunciados, fechaParcial, faltaTexto, agregarEventos, clavesObra, coincide, titularesDe, titularesLista, haceTexto, MESES
+  mapearCadena, refrescarEmision, proximoEp, proximos, anunciados, fechaParcial, faltaTexto, agregarEventos, clavesObra, coincide, titularesDe, titularesLista, haceTexto, MESES,
+  extrasDesde, unirExtras, extrasDe, resumenExtras, pasaFiltroExtras, FILTROS_EXTRAS, detalleExtra, ETQ_EXTRA
 };

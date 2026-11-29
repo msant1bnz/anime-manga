@@ -61,4 +61,22 @@ eq(L.iniciales('Jujutsu Kaisen'), 'JK', 'iniciales'); eq(L.iniciales('Monster'),
   const tl = L.titularesLista(d2, items);
   eq(tl.map(x => x.obras.map(o => o.id)), [['jjk'], ['monster'], ['haikyuu'], ['kaiju8'], ['dr-stone']], 'titulares');
 }
+// extras
+{
+  const d3 = L.dbInicial(SEED); const sk = d3.obras.find(o => o.id === 'shingeki');
+  eq(Array.isArray(sk.extras), true, 'extras migrado');
+  const main = { id: 16498, relations: { edges: [
+    { relationType: 'SIDE_STORY', node: { id: 1, type: 'ANIME', format: 'OVA', episodes: 2, title: { english: 'No Regrets' }, startDate: { year: 2014 }, status: 'FINISHED' } },
+    { relationType: 'SUMMARY', node: { id: 2, type: 'ANIME', format: 'MOVIE', title: { romaji: 'Recap' }, startDate: { year: 2015 } } },
+    { relationType: 'SEQUEL', node: { id: 3, type: 'ANIME', format: 'TV', title: { romaji: 'S2' } } },
+    { relationType: 'SPIN_OFF', node: { id: 4, type: 'MANGA', format: 'MANGA', chapters: 20, title: { romaji: 'Lost Girls' }, startDate: { year: 2015 } } },
+    { relationType: 'SIDE_STORY', node: { id: 5, type: 'MANGA', format: 'NOVEL', title: { romaji: 'Novela' } } }] } };
+  const ex = L.extrasDesde([main], []);
+  eq(ex.map(x => [x.al, x.tipo]), [[1, 'anime'], [4, 'manga']], 'extras filtrados');
+  eq(L.unirExtras(sk, ex).length, 2, 'unir'); sk.extras[0].visto = true;
+  eq(L.unirExtras(sk, L.extrasDesde([main], [])).length, 0, 'unir sin duplicar'); eq(sk.extras[0].visto, true, 'conserva visto');
+  eq(L.resumenExtras(sk), { texto: '1 extra de anime · 1 historia del manga', vistos: 1, total: 2 }, 'resumen extras');
+  eq(L.filtrar(d3.obras, 'manga', '', 'extras').map(o => o.id), ['shingeki'], 'filtro extras');
+  eq(L.detalleExtra(sk.extras[0]), 'OVA · 2014 · 2 ep.', 'detalle');
+}
 console.log(ok + ' ok, ' + fail + ' fallas'); process.exit(fail ? 1 : 0);
